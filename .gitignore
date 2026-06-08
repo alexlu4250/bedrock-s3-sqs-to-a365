@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.aws-sam/
+samconfig.toml
+.python_packages/
+bin/
+obj/
+local.settings.json
+.env
+*.zip

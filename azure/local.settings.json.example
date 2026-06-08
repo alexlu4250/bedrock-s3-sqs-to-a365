@@ -1,0 +1,24 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "DefaultEndpointsProtocol=https;AccountName=REPLACE;AccountKey=REPLACE;EndpointSuffix=core.windows.net",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsFeatureFlags": "EnableWorkerIndexing",
+
+    "QUEUE_NAME": "bedrock-trace-keys",
+
+    "AZ_FUNCTION_BASE_URL": "https://func-bedrock-a365-15031.azurewebsites.net/api",
+    "AZ_FUNCTION_KEY": "REPLACE_WITH_HOST_KEY",
+
+    "A365_TENANT_ID": "badf1f56-284d-4dc5-ac59-0dd53900e743",
+
+    "AGENT_ID_MAP_JSON": "{\"support-bot\":\"a2ea8f0d-588d-41f1-889e-3c0042f73ddb\"}",
+    "DEFAULT_A365_AGENT_ID": "",
+
+    "AWS_ACCESS_KEY_ID": "REPLACE",
+    "AWS_SECRET_ACCESS_KEY": "REPLACE",
+    "AWS_REGION": "us-east-1",
+
+    "HTTP_TIMEOUT_SECONDS": "60"
+  }
+}

@@ -1,0 +1,119 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  S3 (Bedrock Agent trace files) -> SQS -> Lambda bridge -> Azure Storage Queue.
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: S3 bucket Bedrock agents write trace files to.
+  KeyPrefix:
+    Type: String
+    Default: agent_id=
+    Description: Only objects under this prefix trigger S3 -> SQS.
+  AzureQueueUrl:
+    Type: String
+    Description: Full Azure Queue URL, e.g. https://<account>.queue.core.windows.net/<queue>
+  AzureQueueSas:
+    Type: String
+    NoEcho: true
+    Description: SAS token for the Azure queue (permissions: a + p). With or without leading '?'.
+  LogLevel:
+    Type: String
+    Default: INFO
+    AllowedValues: [DEBUG, INFO, WARNING, ERROR]
+  VisibilityTimeoutSeconds:
+    Type: Number
+    Default: 120
+  MaxReceiveCount:
+    Type: Number
+    Default: 5
+
+Resources:
+  TraceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      NotificationConfiguration:
+        QueueConfigurations:
+          - Event: s3:ObjectCreated:*
+            Queue: !GetAtt TraceQueue.Arn
+            Filter:
+              S3Key:
+                Rules:
+                  - Name: prefix
+                    Value: !Ref KeyPrefix
+    DependsOn: TraceQueuePolicy
+
+  TraceQueueDlq:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: bedrock-trace-events-dlq
+      MessageRetentionPeriod: 1209600  # 14 days
+
+  TraceQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: bedrock-trace-events
+      VisibilityTimeout: !Ref VisibilityTimeoutSeconds
+      MessageRetentionPeriod: 1209600  # 14 days
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt TraceQueueDlq.Arn
+        maxReceiveCount: !Ref MaxReceiveCount
+
+  TraceQueuePolicy:
+    Type: AWS::SQS::QueuePolicy
+    Properties:
+      Queues: [!Ref TraceQueue]
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowS3Send
+            Effect: Allow
+            Principal:
+              Service: s3.amazonaws.com
+            Action: sqs:SendMessage
+            Resource: !GetAtt TraceQueue.Arn
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub "arn:aws:s3:::${BucketName}"
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+
+  BridgeFn:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: bedrock-sqs-to-azure-queue-bridge
+      CodeUri: src/
+      Handler: bridge_function.lambda_handler
+      Runtime: python3.11
+      Timeout: 60
+      MemorySize: 256
+      Architectures: [arm64]
+      Environment:
+        Variables:
+          AZURE_QUEUE_URL: !Ref AzureQueueUrl
+          AZURE_QUEUE_SAS: !Ref AzureQueueSas
+          LOG_LEVEL: !Ref LogLevel
+      Policies:
+        - SQSPollerPolicy:
+            QueueName: !GetAtt TraceQueue.QueueName
+      Events:
+        SqsTrigger:
+          Type: SQS
+          Properties:
+            Queue: !GetAtt TraceQueue.Arn
+            BatchSize: 10
+            MaximumBatchingWindowInSeconds: 5
+            FunctionResponseTypes:
+              - ReportBatchItemFailures
+
+Outputs:
+  BucketName:
+    Value: !Ref TraceBucket
+  QueueUrl:
+    Value: !Ref TraceQueue
+  DlqUrl:
+    Value: !Ref TraceQueueDlq
+  BridgeFunctionArn:
+    Value: !GetAtt BridgeFn.Arn
